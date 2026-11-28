@@ -7,6 +7,9 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="วอน-บาท">
 <meta name="theme-color" content="#14532d">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>แปลงเงินวอน-บาท</title>
 <style>
 :root{--bg:#f2f5f3;--card:#fff;--fg:#14211a;--mute:#5d6b63;--accent:#14532d}
@@ -122,6 +125,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !m
 
 try { const c = JSON.parse(localStorage.getItem(KEY)); if (c && c.rate > 0) { rate = c.rate; meta = c.meta; } } catch (e) {}
 quickButtons(); render(); update();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
 </html>
