@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="วอน-บาท">
+<meta name="theme-color" content="#14532d">
+<title>แปลงเงินวอน-บาท</title>
+<style>
+:root{--bg:#f2f5f3;--card:#fff;--fg:#14211a;--mute:#5d6b63;--accent:#14532d}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1512;--card:#1b241f;--fg:#eef4f0;--mute:#9dada4;--accent:#4ade80}}
+*{box-sizing:border-box}
+body{margin:0;padding:20px 16px;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif}
+main{max-width:420px;margin:auto}
+h1{font-size:1.35rem;text-align:center}
+.card{background:var(--card);border-radius:16px;padding:14px 16px}
+label{font-size:.9rem;color:var(--mute)}
+input{width:100%;border:0;background:transparent;color:var(--fg);font-size:2rem;padding:6px 0;outline-color:var(--accent)}
+button{font:inherit;border-radius:12px;border:1px solid var(--accent);background:transparent;color:var(--accent);padding:12px;cursor:pointer}
+#swap{display:block;margin:10px auto;padding:8px 20px}
+#refresh{width:100%;background:var(--accent);color:var(--card);font-weight:700}
+.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+.info{text-align:center;line-height:1.7}
+small{color:var(--mute)}
+a{color:var(--accent)}
+details{margin-top:14px}
+details input{font-size:1.2rem;border-bottom:1px solid var(--mute)}
+</style>
+</head>
+<body>
+<main>
+<h1>🇰🇷 แปลงเงินวอน ⇄ บาท 🇹🇭</h1>
+<div class="card"><label for="from" id="fromLabel"></label><input id="from" inputmode="decimal" autocomplete="off" placeholder="0"></div>
+<button id="swap" type="button">⇅ สลับสกุลเงิน</button>
+<div class="card"><label for="to" id="toLabel"></label><input id="to" readonly placeholder="0"></div>
+<div class="quick" id="quick"></div>
+<p class="info"><strong id="rateText">ยังไม่มีเรท</strong><br><small id="status" role="status"></small></p>
+<button id="refresh" type="button">🔄 อัปเดตเรท</button>
+<details>
+<summary>กรอกเรทเอง (เช่น เรทร้านแลกเงิน)</summary>
+<label for="manual">1,000 วอน = กี่บาท</label>
+<input id="manual" inputmode="decimal" autocomplete="off">
+<button id="useManual" type="button">ใช้เรทนี้</button>
+</details>
+<p class="info"><small>เรทกลางสำหรับอ้างอิง อัปเดตรายวัน ไม่ใช่เรทซื้อขายจริงของร้านแลกเงินหรือธนาคาร<br>
+<a href="https://www.exchangerate-api.com">Rates By Exchange Rate API</a></small></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const KEY = 'krwthb-v1';
+let rate = null, meta = '', krwFirst = true, manual = false;
+
+const parse = s => { const n = Number(String(s).replace(/,/g, '').trim()); return Number.isFinite(n) && n >= 0 ? n : NaN; };
+const fmt = (n, d) => n.toLocaleString('en-US', { maximumFractionDigits: d });
+
+const sources = [
+  { url: 'https://open.er-api.com/v6/latest/KRW',
+    read: j => ({ rate: j.rates.THB, date: new Date(j.time_last_update_unix * 1000).toLocaleDateString('th-TH'), name: 'ExchangeRate-API' }) },
+  { url: 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/krw.json',
+    read: j => ({ rate: j.krw.thb, date: j.date, name: 'แหล่งสำรอง (fawazahmed0)' }) }
+];
+
+function render() {
+  $('fromLabel').textContent = krwFirst ? 'วอนเกาหลี (KRW ₩)' : 'บาทไทย (THB ฿)';
+  $('toLabel').textContent = krwFirst ? 'บาทไทย (THB ฿)' : 'วอนเกาหลี (KRW ₩)';
+  const n = parse($('from').value);
+  $('to').value = rate && $('from').value && !isNaN(n) ? fmt(krwFirst ? n * rate : n / rate, krwFirst ? 2 : 0) : '';
+  $('rateText').textContent = rate ? `1,000 ₩ = ${fmt(rate * 1000, 3)} ฿  |  1 ฿ = ${fmt(1 / rate, 2)} ₩` : 'ยังไม่มีเรท';
+}
+
+function quickButtons() {
+  $('quick').innerHTML = '';
+  (krwFirst ? [1000, 5000, 10000, 50000, 100000, 1000000] : [20, 100, 500, 1000, 5000, 10000]).forEach(v => {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = fmt(v, 0);
+    b.onclick = () => { $('from').value = fmt(v, 0); render(); };
+    $('quick').appendChild(b);
+  });
+}
+
+async function update() {
+  $('refresh').disabled = true;
+  $('status').textContent = 'กำลังดึงเรท...';
+  for (const s of sources) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 8000);
+    try {
+      const res = await fetch(s.url, { signal: ctl.signal, cache: 'no-cache' });
+      if (!res.ok) throw new Error(res.status);
+      const d = s.read(await res.json());
+      if (!(d.rate > 0)) throw new Error('bad rate');
+      rate = d.rate; manual = false;
+      meta = `ข้อมูลวันที่ ${d.date} จาก ${d.name}`;
+      try { localStorage.setItem(KEY, JSON.stringify({ rate, meta })); } catch (e) {}
+      $('status').textContent = `${meta} · เช็กเมื่อ ${new Date().toLocaleTimeString('th-TH')}`;
+      render(); $('refresh').disabled = false;
+      return;
+    } catch (e) {} finally { clearTimeout(timer); }
+  }
+  $('status').textContent = rate ? `⚠️ อัปเดตไม่ได้ กำลังใช้เรทเดิม (${meta})` : '⚠️ ดึงเรทไม่ได้ ตรวจอินเทอร์เน็ต หรือกรอกเรทเอง';
+  $('refresh').disabled = false;
+}
+
+$('from').oninput = render;
+$('swap').onclick = () => {
+  const result = $('to').value;
+  krwFirst = !krwFirst;
+  $('from').value = result;
+  quickButtons(); render();
+};
+$('refresh').onclick = update;
+$('useManual').onclick = () => {
+  const n = parse($('manual').value);
+  if (!(n > 0)) { $('status').textContent = '⚠️ กรุณากรอกตัวเลขมากกว่า 0'; return; }
+  rate = n / 1000; manual = true; meta = 'เรทที่กรอกเอง';
+  $('status').textContent = 'กำลังใช้เรทที่กรอกเอง (กด "อัปเดตเรท" เพื่อกลับไปใช้เรทออนไลน์)';
+  render();
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !manual) update(); });
+
+try { const c = JSON.parse(localStorage.getItem(KEY)); if (c && c.rate > 0) { rate = c.rate; meta = c.meta; } } catch (e) {}
+quickButtons(); render(); update();
+</script>
+</body>
+</html>
