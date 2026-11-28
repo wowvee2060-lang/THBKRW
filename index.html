@@ -30,6 +30,14 @@ small{color:var(--mute)}
 a{color:var(--accent)}
 details{margin-top:14px}
 details input{font-size:1.2rem;border-bottom:1px solid var(--mute)}
+.stats{margin-top:16px}
+.stats h2{font-size:1.1rem;margin:0 0 8px}
+#verdict{font-weight:700;line-height:1.6}
+svg{width:100%;height:120px;color:var(--accent)}
+table{width:100%;border-collapse:collapse;font-size:.9rem}
+td,th{padding:6px 2px;text-align:right;border-bottom:1px solid #8884}
+td:first-child,th:first-child{text-align:left}
+.up{color:#16a34a}.down{color:#dc2626}
 </style>
 </head>
 <body>
@@ -41,6 +49,14 @@ details input{font-size:1.2rem;border-bottom:1px solid var(--mute)}
 <div class="quick" id="quick"></div>
 <p class="info"><strong id="rateText">ยังไม่มีเรท</strong><br><small id="status" role="status"></small></p>
 <button id="refresh" type="button">🔄 อัปเดตเรท</button>
+<section class="card stats">
+<h2>📊 โอนเกาหลี → ไทย (30 วันล่าสุด)</h2>
+<p id="verdict">กำลังโหลดสถิติ...</p>
+<p id="summary"></p>
+<svg id="chart" viewBox="0 0 300 100" preserveAspectRatio="none" role="img" aria-label="กราฟเรท 30 วันล่าสุด"></svg>
+<table><thead><tr><th>วันที่</th><th>1,000 ₩ = ฿</th><th>จากรอบก่อน</th></tr></thead><tbody id="rows"></tbody></table>
+<p><small id="histStatus"></small><br><small>ยิ่งตัวเลขบาทสูง ยิ่งได้เงินมากเมื่อโอนกลับไทย สถิตินี้เทียบกับอดีต ทำนายวันข้างหน้าไม่ได้ เป็นเรทอ้างอิง (เฉพาะวันทำการ) จาก <a href="https://frankfurter.dev">Frankfurter</a> จึงอาจต่างจากเรทด้านบน ก่อนโอนให้เทียบเรทและค่าธรรมเนียมของผู้ให้บริการ</small></p>
+</section>
 <details>
 <summary>กรอกเรทเอง (เช่น เรทร้านแลกเงิน)</summary>
 <label for="manual">1,000 วอน = กี่บาท</label>
@@ -64,6 +80,59 @@ const sources = [
   { url: 'https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/krw.json',
     read: j => ({ rate: j.krw.thb, date: j.date, name: 'แหล่งสำรอง (fawazahmed0)' }) }
 ];
+
+const HKEY = 'krwthb-hist-v1';
+
+// list = [[วันที่, บาทต่อ 1,000 วอน], ...] เรียงจากเก่าไปใหม่
+function stats(list) {
+  const v = list.map(x => x[1]);
+  const last = v[v.length - 1];
+  const avg = a => a.reduce((s, n) => s + n, 0) / a.length;
+  const avg30 = avg(v), avg7 = avg(list.filter(x => Date.parse(list[list.length - 1][0]) - Date.parse(x[0]) < 7 * 864e5).map(x => x[1]));
+  return { last, avg7, avg30, high: Math.max(...v), low: Math.min(...v), diff: (last / avg30 - 1) * 100 };
+}
+
+const signed = (n, d) => (n > 0 ? '+' : '') + n.toFixed(d);
+const day = s => new Date(s + 'T00:00:00').toLocaleDateString('th-TH', { day: 'numeric', month: 'short' });
+
+function showStats(list) {
+  const s = stats(list);
+  $('verdict').textContent = s.diff >= 0.5 ? `🟢 เรทดีกว่าค่าเฉลี่ย 30 วัน ${s.diff.toFixed(2)}% ถ้าต้องโอน ช่วงนี้ได้เปรียบกว่าค่าเฉลี่ย`
+    : s.diff <= -0.5 ? `🔴 เรทต่ำกว่าค่าเฉลี่ย 30 วัน ${Math.abs(s.diff).toFixed(2)}% ถ้าไม่รีบ อาจพิจารณารอหรือแบ่งโอน (เรทอาจลงต่อได้)`
+    : `🟡 เรทใกล้ค่าเฉลี่ย 30 วัน (${signed(s.diff, 2)}%) ยังไม่ต่างกันชัดเจน`;
+  const extra = (s.last - s.avg30) * 1000;
+  $('summary').innerHTML = `ล่าสุด: <b>${s.last.toFixed(3)}</b> ฿<br>เฉลี่ย 7 วัน: ${s.avg7.toFixed(3)} · 30 วัน: ${s.avg30.toFixed(3)}<br>สูงสุด: ${s.high.toFixed(3)} · ต่ำสุด: ${s.low.toFixed(3)}<br>โอน 1,000,000 ₩ ได้ประมาณ <b>${fmt(s.last * 1000, 0)}</b> ฿ (${extra >= 0 ? 'มากกว่า' : 'น้อยกว่า'}ค่าเฉลี่ย ${fmt(Math.abs(extra), 0)} ฿ ก่อนค่าธรรมเนียม)`;
+  const span = s.high - s.low;
+  const pts = list.map((x, i) => `${(i / Math.max(list.length - 1, 1) * 300).toFixed(1)},${(span ? 95 - (x[1] - s.low) / span * 90 : 50).toFixed(1)}`).join(' ');
+  $('chart').innerHTML = `<polyline points="${pts}" fill="none" stroke="currentColor" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  $('rows').innerHTML = list.map((x, i) => {
+    const c = i ? x[1] - list[i - 1][1] : null;
+    const cell = c === null ? '<td>–</td>' : Math.abs(c) < 0.0005 ? '<td>● คงที่</td>' : `<td class="${c > 0 ? 'up' : 'down'}">${c > 0 ? '▲ ขึ้น' : '▼ ลง'} ${Math.abs(c).toFixed(3)}</td>`;
+    return `<tr><td>${day(x[0])}</td><td>${x[1].toFixed(3)}</td>${cell}</tr>`;
+  }).reverse().join('');
+  $('histStatus').textContent = `ข้อมูลถึงวันที่ ${day(list[list.length - 1][0])}`;
+}
+
+async function loadHistory() {
+  const start = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 10000);
+  try {
+    // ขอเป็น 1 บาท = กี่วอน แล้วกลับค่า เพื่อให้ได้ทศนิยมละเอียดกว่า
+    const res = await fetch(`https://api.frankfurter.dev/v1/${start}..?base=THB&symbols=KRW`, { signal: ctl.signal });
+    if (!res.ok) throw new Error(res.status);
+    const j = await res.json();
+    const list = Object.keys(j.rates).filter(d => d >= start).sort().map(d => [d, 1000 / j.rates[d].KRW]).filter(x => x[1] > 0 && Number.isFinite(x[1]));
+    if (list.length < 2) throw new Error('no data');
+    showStats(list);
+    try { localStorage.setItem(HKEY, JSON.stringify(list)); } catch (e) {}
+  } catch (e) {
+    let old = null;
+    try { old = JSON.parse(localStorage.getItem(HKEY)); } catch (err) {}
+    if (old && old.length > 1) { showStats(old); $('histStatus').textContent = '⚠️ อัปเดตไม่ได้ นี่คือข้อมูลเก่าถึงวันที่ ' + day(old[old.length - 1][0]); }
+    else { $('verdict').textContent = '⚠️ โหลดสถิติไม่ได้ ตรวจอินเทอร์เน็ตแล้วกด "อัปเดตเรท"'; }
+  } finally { clearTimeout(timer); }
+}
 
 function render() {
   $('fromLabel').textContent = krwFirst ? 'วอนเกาหลี (KRW ₩)' : 'บาทไทย (THB ฿)';
@@ -113,7 +182,7 @@ $('swap').onclick = () => {
   $('from').value = result;
   quickButtons(); render();
 };
-$('refresh').onclick = update;
+$('refresh').onclick = () => { update(); loadHistory(); };
 $('useManual').onclick = () => {
   const n = parse($('manual').value);
   if (!(n > 0)) { $('status').textContent = '⚠️ กรุณากรอกตัวเลขมากกว่า 0'; return; }
@@ -121,10 +190,10 @@ $('useManual').onclick = () => {
   $('status').textContent = 'กำลังใช้เรทที่กรอกเอง (กด "อัปเดตเรท" เพื่อกลับไปใช้เรทออนไลน์)';
   render();
 };
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !manual) update(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return; if (!manual) update(); loadHistory(); });
 
 try { const c = JSON.parse(localStorage.getItem(KEY)); if (c && c.rate > 0) { rate = c.rate; meta = c.meta; } } catch (e) {}
-quickButtons(); render(); update();
+quickButtons(); render(); update(); loadHistory();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
 </body>
